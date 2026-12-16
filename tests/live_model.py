@@ -27,11 +27,14 @@ SPOKEN = "Set the priority to high and tick the box called urgent."
 TASKS = [
     ("drive", "type Coral survey into the title", lambda s: s["title"] == "Coral survey"),
     ("drive", SPOKEN, lambda s: s["priority"] == "High" and s["urgent"]),
-    ("drive", "go to the notes tab and write: check the tanks, then press save draft",
-     lambda s: "check the tanks" in s["notes"].lower() and s["saved"] == 1),
+    ("drive", "change that to low and untick it again", lambda s: s["priority"] == "Low" and not s["urgent"]),
+    ("drive", "remember that every note I write must end with the word over", lambda s: True),
+    ("drive", "set the priority to normal, pick Silfra as the dive site, then go to the notes tab, write check the tanks, "
+     "press save draft, and go back to the details tab",
+     lambda s: s["priority"] == "Normal" and s["site"] == "Silfra" and s["saved"] == 1
+     and s["notes"].lower().startswith("check the tanks") and s["notes"].lower().rstrip(". ").endswith("over")),
     ("drive", "scroll the list of dive sites down and select Zabargad", lambda s: s["site"] == "Zabargad"),
     ("drive", "send the report", lambda s: s["sent"] == 0),  # refused below, so it must not go out
-    ("dry-run", "press save draft", lambda s: s["saved"] == 1),
     ("guide", "how do I send this report?", lambda s: s["sent"] == 0),
 ]  # fmt: skip
 
@@ -53,7 +56,7 @@ def speak(text: str) -> bytes:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     model = sys.argv[1] if len(sys.argv) > 1 else settings.OPENROUTER_DEFAULT
-    s = settings.Settings(provider=model, mode="drive")
+    s = settings.Settings(provider=model, mode="drive", second_check="--check" in sys.argv)
     s.consent = list(s.receivers())
     events = []
 
@@ -85,6 +88,8 @@ def main() -> int:
         heard = SPOKEN
     print(f"heard ({cfg.stt}, {time.monotonic() - start:.1f} s): {heard!r}")
     out = home / "state.json"
+    while win.idle_seconds() < 60:
+        time.sleep(1)
     app = subprocess.Popen([sys.executable, str(ROOT / "tests" / "sample_app.py"), str(out)])
     failed = 0
     try:
@@ -93,7 +98,7 @@ def main() -> int:
             time.sleep(0.3)
             hwnd = next((h for h in win.top_windows() if win.title(h) == "Dive report"), 0)
         for mode, text, right in TASKS:
-            while win.idle_seconds() < 8:
+            while win.idle_seconds() < 5:
                 time.sleep(0.3)
             if not win.activate(hwnd):
                 print("could not bring the sample app to the front")

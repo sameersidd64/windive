@@ -19,7 +19,6 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.brain import BrainConfig
 from freefall.capture.capturer import Capturer
 from freefall.capture.displays import cursor_position
-from freefall.capture.gate import ChangeGate
 from freefall.capture.ring import FrameRing
 from freefall.clock import ActionTiming, SessionClock
 from freefall.commands import Command, parse_line
@@ -32,7 +31,7 @@ from freefall.redact import redact
 from freefall.safety import KillSwitch
 from freefall.tasks import TaskStore
 
-from . import addon, win
+from . import addon, memory, win
 from .actions import PacedBackend, WinExecutor
 
 RATE = 24000
@@ -44,8 +43,8 @@ CHECKERS = {"gemini": "gemini:gemini-3.1-flash-lite", "openai": "openai:gpt-6-lu
 class WindowsLive:
     """The live backend, told about this PC."""
 
-    def __init__(self, inner, preview: bool, guide: bool) -> None:
-        self._inner, self._preview, self._guide = inner, preview, guide
+    def __init__(self, inner, preview: bool, guide: bool, standing: str = "") -> None:
+        self._inner, self._preview, self._guide, self._standing = inner, preview, guide, standing
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -58,7 +57,7 @@ class WindowsLive:
             system += "\n\nPreview mode: act only shows the user where it would click and type. Nothing really happens, so say so and do not repeat an action that changed nothing."
         if self._guide:
             system += "\n\nShow-me mode: never act. Explain in a few words and use draw to point at the right place. The user does the clicking."
-        await self._inner.connect(system, tools)
+        await self._inner.connect(system + self._standing, tools)
 
 
 class NoModel:
@@ -119,7 +118,7 @@ class Live:
 
     # ------------------------------------------------------------- start and end
     async def open(self) -> None:
-        from .engine import MSSBackend, MaskedScreen, Takeover
+        from .engine import KeenGate, MaskedScreen, MSSBackend, Takeover
 
         e, cfg, s = self.engine, self.engine.settings.config(), self.engine.settings
         self.mode = s.mode
@@ -136,7 +135,7 @@ class Live:
             fps=cfg.fps,
             max_edge=cfg.max_edge,
             jpeg_quality=cfg.jpeg_quality,
-            gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+            gate=KeenGate(heartbeat_s=1.0),
             on_capture_lost=lambda: loop.call_soon_threadsafe(e._stop, "the screen could not be captured"),
         ).start()
         if await self.ring.wait_first(5.0) is None:
@@ -161,7 +160,11 @@ class Live:
             grounder = ProviderGrounder(cfg.grounder, cfg)
         resolver = Resolver(self._controls, grounder, self.ring.newest, chooser=judge)
         agent = LiveAgent(
-            self, WindowsLive(backend, self.mode == "dry-run", self.mode == "guide"), resolver, judge, speak=s.speak
+            self,
+            WindowsLive(backend, self.mode == "dry-run", self.mode == "guide", memory.for_model(s.remember)),
+            resolver,
+            judge,
+            speak=s.speak,
         )
         self.live = agent
         await agent.start()

@@ -40,7 +40,9 @@ class Server:
                 pass  # the interface is gone; stdin closes next
 
     def emit(self, event: str, *v) -> None:
-        if event == "level":
+        if event == "settings":
+            self.send_settings()
+        elif event == "level":
             if time.monotonic() - self.level_at < 0.04:
                 return
             self.level_at = time.monotonic()
@@ -81,7 +83,7 @@ class Server:
                 k: getattr(s, k)
                 for k in (
                     "provider", "second_check", "stt", "language", "speak", "hotkey", "mode", "clap", "dive",
-                    "recordable", "calm", "live",
+                    "recordable", "calm", "live", "remember",
                 )
             },  # fmt: skip
             hotkeys=HOTKEYS,
@@ -217,6 +219,8 @@ class Server:
         self.bind()
         self.listen()
         self.send("ready")
+        if not self.settings.needs_consent():
+            self.engine.warm()
         for line in lines:
             try:
                 self.handle(json.loads(line))

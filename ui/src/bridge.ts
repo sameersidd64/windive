@@ -14,6 +14,7 @@ export type Values = {
   recordable: boolean;
   calm: boolean;
   live: string;
+  remember: string;
 };
 export type Settings = {
   event: "settings";

@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Callable
 
 import httpx
+from PIL import ImageChops
 
 from freefall import instant
 from freefall.act.backend import DryRunBackend
@@ -35,10 +36,10 @@ from freefall.providers.fake import FakeProvider
 from freefall.redact import redact
 from freefall.safety import KillSwitch, SafetyGate
 from freefall.safety.acting import AgentActing
-from freefall.server.session import failure_message, history_hint
+from freefall.server.session import failure_message
 from freefall.tasks import TaskStore
 
-from . import addon, win
+from . import addon, memory, win
 from .actions import PacedBackend, WinExecutor
 from .apps import Apps
 from .live import Live
@@ -53,11 +54,20 @@ OPEN_LINES = (
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture)\n"
 )
 OPEN_ADVICE = '- To open or switch to an app, always write open "Name". It is faster and surer than the Start menu or alt+tab.\n'
+WHOLE_TASK = (
+    "- A task can have several parts. Do every part, in the order given. Before you write done, read the Task line "
+    "again and check each part against the screenshot; if one is missing, keep going.\n"
+    "- When the lines you are writing now certainly finish the whole task, add done at the end of the same reply.\n"
+)
 NO_WAITING = "- Do not add wait lines after a press or click: the next screenshot is taken once the screen has settled.\n"
 CONFIRM_S = 60
 RETRY_S = (0.3, 1.0)
+MAX_MISSES = 5
 JITTER_EVENTS, JITTER_S = 6, 0.25
-HISTORY_S = 30 * 60
+HISTORY_S = 2 * 3600
+KEEP_TABLES = 60  # a slow model answers about a screen many reads ago
+REREAD_S = 3.0
+CALM_S, CALM_MAX_S = 0.25, 0.9
 
 
 def in_words(cmd: Command) -> str:
@@ -101,13 +111,18 @@ class Steady:
 
 
 class WindowsPlanner(Steady):
-    """The chosen model, told about the lines only a Windows client has."""
+    """The chosen model, told about the lines only a Windows client has and
+    what this user wants every time."""
+
+    def __init__(self, inner, standing: str = "") -> None:
+        super().__init__(inner)
+        self._standing = standing
 
     def stream(self, messages, **kwargs):
         head = messages[0]
         text = head.content.replace("You are Freefall", "You are WinDive", 1)
-        text = text.replace("wait MS ", OPEN_LINES + "wait MS ", 1).replace("How to work:\n", "How to work:\n" + OPEN_ADVICE + NO_WAITING, 1)
-        return super().stream([replace(head, content=text), *messages[1:]], **kwargs)
+        text = text.replace("wait MS ", OPEN_LINES + "wait MS ", 1).replace("How to work:\n", "How to work:\n" + OPEN_ADVICE + NO_WAITING + WHOLE_TASK, 1)
+        return super().stream([replace(head, content=text + self._standing), *messages[1:]], **kwargs)
 
 
 class Elements(ElementStore):
@@ -133,7 +148,7 @@ class Feed:
         self.uia, self.target = automation, target
         self.store = Elements()
         self.reading = None
-        self._tables: deque = deque(maxlen=3)
+        self._tables: deque = deque(maxlen=KEEP_TABLES)
         self._busy = False
         self._next = None
         self.error: str | None = None
@@ -146,6 +161,7 @@ class Feed:
 
     async def _run(self) -> None:
         loop = asyncio.get_running_loop()
+        empty = 0
         try:
             while (frame := self._next) is not None:
                 self._next = None
@@ -153,10 +169,22 @@ class Feed:
                 if not hwnd or win.is_own(hwnd):
                     continue
                 self.target = hwnd
+                old = self.reading
+                if not frame.changed and old and old.refs and old.hwnd == hwnd and time.monotonic() - old.t < REREAD_S:
+                    # Same picture: the list still holds, and reading it again takes time.
+                    same = {"unchanged": True, "table": old.data["table"], "frame_seq": frame.seq}
+                    self.store.receive(same | {"frame": [frame.width, frame.height]})
+                    continue
                 try:
                     r = await loop.run_in_executor(
                         self.uia.pool, self.uia.read, hwnd, frame.seq, frame.display, (frame.width, frame.height)
                     )
+                    if not r.refs and empty < 4:
+                        # An app builds its list when first asked: ask again shortly.
+                        empty += 1
+                        self._next = self._next or frame
+                        await asyncio.sleep(0.25)
+                        continue
                     table = parse_table(r.data)
                 except Exception as exc:
                     self.error = f"{type(exc).__name__}: {exc}"
@@ -180,14 +208,80 @@ class Feed:
 
 class WinBrain(Brain):
     feed: Feed | None = None
+    _missed = False  # a line of this turn did not land: plan the rest again
+
+    async def _turn(self, turn):
+        self._missed = False
+        return await super()._turn(turn)
+
+    async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
+        if not self._missed:
+            await super()._dispatch(cmd, timing, frame, assessment, plan)
+            return
+        self._not_run(cmd)
+        if assessment is not None:
+            assessment.cancel()
+        self.confirmed.append(f"{cmd.as_written} (skipped: the line before it did not work)")
+        timing.extra["skipped"] = True
+        self._finish_timing(timing)
+
+    def _stop_on_refused(self, cmd, why):
+        """The engine ends the whole task when one line fails. A control that
+        moved or closed is no reason to drop what the user asked for: skip the
+        rest of this turn, look again, go on. A "no" from the user, the safety
+        gate or Esc still ends it."""
+        if not self.stops_on_refused_line or "denied" in why or self.killswitch.stopped:
+            super()._stop_on_refused(cmd, why)
+            return
+        self._missed = True
+        self._misses = getattr(self, "_misses", 0) + 1
+        self._done_summary = None
+        if self._misses > MAX_MISSES:
+            super()._stop_on_refused(cmd, f"several steps did not work, the last one was: {why}")
 
     def frontmost_app(self):
         hwnd = win.foreground()
         return None if not hwnd or win.is_own(hwnd) else win.app_name(hwnd)
 
+    async def _settle(self):
+        """The engine goes on at the first change. Give a page or a menu that is
+        still drawing a moment more, so the next picture shows it finished."""
+        nothing = await super()._settle()
+        if not self.cfg.dry_run and self._last_dispatch_t is not None:
+            end = self.clock.now() + CALM_MAX_S
+            while (now := self.clock.now()) < end:
+                last = max((f.t for f in self.ring.latest(8) if f.changed), default=0.0)
+                if now - last >= CALM_S:
+                    break
+                await asyncio.sleep(0.04)
+        return nothing
+
     def client_focus(self):
         r = self.feed.reading if self.feed else None
         return r.focus if r and r.focus and r.t > self._focus_moved_t + 0.05 and r.hwnd == win.foreground() else None
+
+
+class KeenGate(ChangeGate):
+    """Sees small changes. The engine's gate averages the whole screen, so a
+    typed word, a ticked box or a selected row counted as "nothing changed":
+    it waited 1.5 s for more, showed the model the old picture, and told it
+    that its action had failed."""
+
+    DIFFERS = 14  # grey levels
+    PIXELS = 10  # of the quarter-size picture; a blinking cursor is fewer
+
+    def check(self, img, t):
+        small = img.convert("L").reduce(4)
+        old = self.last_thumb
+        if old is None or old.size != small.size:
+            score, changed = 255.0, True
+        else:
+            count = sum(ImageChops.difference(old, small).histogram()[self.DIFFERS + 1 :])
+            score, changed = min(255.0, count / 10), count >= self.PIXELS
+        keep = changed or self.last_kept_t is None or t - self.last_kept_t >= self.heartbeat_s
+        if keep:
+            self.last_thumb, self.last_kept_t = small, t
+        return keep, changed, score
 
 
 class MaskedScreen(MSSBackend):
@@ -249,7 +343,8 @@ class Engine:
         self._kill: KillSwitch | None = None
         self._takeover: Takeover | None = None
         self._answer: asyncio.Future | None = None
-        self._history: list[tuple[str, str, bool]] = []
+        self._history: list[tuple[str, str]] = []
+        self._doing = ""  # the request being worked on, with everything added to it
         self._history_t = 0.0
         self._last_scroll = None
         self._recording = False
@@ -440,9 +535,26 @@ class Engine:
             if not self.busy:
                 self.emit("state", "idle", "")
             return
+        if kept := memory.heard(text, self.settings.remember):
+            self.settings.remember, told = kept
+            self.settings.save()
+            self.emit("settings")
+            if not self.busy:
+                self.emit("state", "idle", "")
+                self.emit("finished", "done", told)
+                return
+            self.emit("step", "say", told)
         before = self._task
-        if self.busy:
+        if self.busy and self._doing:
+            # Words spoken while it works add to the request, they do not replace it.
+            text = (
+                f"{self._doing}\n(While you were doing this, the user added: {text!r}. If that corrects or replaces "
+                "something, the newest words win. Parts already done stay done; the screenshot shows how far you got.)"
+            )
             self._stop("a new request")
+        elif self.busy:
+            self._stop("a new request")
+        self._doing = text
 
         async def go() -> None:
             if before is not None and not before.done():
@@ -586,8 +698,10 @@ class Engine:
             self._kill = self._takeover = None
         if self._history and time.monotonic() - self._history_t > HISTORY_S:
             self._history.clear()
-        self._history.append((text, summary or status, True))
-        del self._history[:-6]
+        if self._doing == text:  # else it went on as part of a longer request
+            self._history.append((text, summary or status))
+            del self._history[:-8]
+            self._doing = ""
         self._history_t = time.monotonic()
         self.emit("state", "idle", "")
         self.emit("finished", status, summary)
@@ -628,7 +742,7 @@ class Engine:
             fps=cfg.fps,
             max_edge=cfg.max_edge,
             jpeg_quality=cfg.jpeg_quality,
-            gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+            gate=KeenGate(heartbeat_s=1.0),
             on_frame=lambda f: loop.call_soon_threadsafe(feed.kick, f),
             on_capture_lost=lost,
         ).start()
@@ -648,7 +762,8 @@ class Engine:
             else:
                 if missing := self._missing_key(cfg):
                     return "error", missing
-                provider, decider = WindowsPlanner(addon.provider(cfg.provider, cfg)), self._decider(cfg)
+                provider = WindowsPlanner(addon.provider(cfg.provider, cfg), memory.for_model(s.remember))
+                decider = self._decider(cfg)
 
             backend = PacedBackend(lambda: kill.stopped, lambda: bool(executor.held.keys)) if live else DryRunBackend()
             executor = WinExecutor(
@@ -688,7 +803,7 @@ class Engine:
             if app:
                 brain.hints.append("App in front (untrusted): " + json.dumps(app[:80]))
             if self._history and not lines:
-                brain.hints.append(history_hint(self._history))
+                brain.hints.append(memory.conversation(self._history))
 
             def pause(*why) -> None:
                 # A turn the user cut short does not count against the limit.

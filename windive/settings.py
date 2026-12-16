@@ -49,6 +49,7 @@ class Settings:
     dive: bool = True  # the wake animation
     recordable: bool = False  # let screen recorders see WinDive
     calm: bool = False  # solid panels instead of live glass
+    remember: str = ""  # standing instructions, one per line (memory.py)
     live: str = "gemini-live:gemini-4-live"  # the always-listening mode's model
     consent: list[str] = field(default_factory=list)  # companies the user agreed to send to
 
@@ -73,6 +74,7 @@ class Settings:
             self.hotkey = HOTKEYS[0]
         if self.live not in LIVE_MODELS:
             self.live = next(iter(LIVE_MODELS))
+        self.remember = self.remember[:2000]
         self.clap = max(0, min(2, self.clap))
         self.save()
 
@@ -87,7 +89,10 @@ class Settings:
         cfg = KeyedConfig(provider=self.provider, data_dir=str(HOME / "engine"), stt_language=self.language)
         cfg.decider = self.decider()
         cfg.stt = self.stt_spec(cfg)
-        cfg.max_seconds = 240.0
+        # Long requests have many steps; the engine still stops when it goes in circles.
+        cfg.max_turns = 40
+        cfg.max_seconds = 900.0
+        cfg.fps = 8.0
         cfg.risk_timeout_s = 4.0
         return cfg
 
@@ -122,7 +127,7 @@ class Settings:
         out: dict[str, list[str]] = {}
         vendor = split_spec(self.provider)[0]
         if vendor not in LOCAL_VENDORS:
-            out[vendor] = ["screenshots of the display you are working on", "your request", "names of on-screen controls"]
+            out[vendor] = ["screenshots of the display you are working on", "your request", "names of on-screen controls", "what you asked it to remember"]
         heard = split_spec(cfg.stt)[0]
         if cfg.stt != "auto" and heard in COMPANIES:
             out.setdefault(heard, []).append("your voice while you hold the talk key")

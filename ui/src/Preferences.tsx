@@ -57,6 +57,20 @@ export function Preferences({ s, download }: { s: Settings; download: { part: nu
 
   return (
     <div className="-mr-2 min-h-0 flex-1 overflow-y-auto pr-3">
+      <label className="block pb-3">
+        <span>Always remember</span>
+        <span className="block text-[13px] leading-snug text-(--soft)">
+          One wish per line, sent with every request. Or just say “remember…” or “always…”
+        </span>
+        <textarea
+          key={v.remember}
+          className="field mt-2 h-20 resize-none py-2 leading-snug"
+          maxLength={2000}
+          placeholder={"Always open links in Chrome\nMy shop is called Parallax"}
+          defaultValue={v.remember}
+          onBlur={(e) => e.target.value !== v.remember && save({ remember: e.target.value.trim() })}
+        />
+      </label>
       {s.needsKey && (
         <Row label={`Key for ${s.vendor}`} note={s.keySource}>
           <form

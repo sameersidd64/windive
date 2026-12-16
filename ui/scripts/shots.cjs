@@ -99,7 +99,7 @@ function settings({ consent = false, mode = "drive" } = {}) {
     version: "0.1.0",
     values: {
       provider: "openrouter:qwen/qwen3-vl-30b-a3b-instruct", second_check: true, stt: "auto", language: "", speak: false,
-      hotkey: "Ctrl+Space", mode, clap: 2, dive: true, recordable: false, calm: false, live: "gemini-live:gemini-4-live",
+      hotkey: "Ctrl+Space", mode, clap: 2, dive: true, recordable: false, calm: false, live: "gemini-live:gemini-4-live", remember: "Always open links in Chrome",
     },
     extras: [],
     hotkeys: ["Ctrl+Space", "Ctrl+Shift+Space", "F9"],

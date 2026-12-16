@@ -73,12 +73,21 @@ def rig(tmp_path, monkeypatch):
 
     e = eng.Engine(s, emit)
 
-    def run(*script, text="test task", answer=None, timeout=40):
+    def run(*script, text="test task", answer=None, timeout=40, lose=False):
         wait_until_idle(win)
         assert win.activate(hwnd), "the fixture window could not be brought to the front"
         events.clear()
         reply["yes"] = bool(answer)
         e.script = list(script)
+        real, lost = eng.Feed.lookup, []
+
+        def lookup(feed, table, n):
+            if lose and not lost:
+                lost.append(n)
+                return None
+            return real(feed, table, n)
+
+        monkeypatch.setattr(eng.Feed, "lookup", lookup)
         e.submit(text)
         stop = time.monotonic() + timeout
         while not any(x[0] == "finished" for x in events) and time.monotonic() < stop:
@@ -187,3 +196,13 @@ def test_live_hears_acts_and_asks(rig):
     while e._live is not None or e._live_turning:
         time.sleep(0.05)
     assert any(x[0] == "live" and x[1] is False for x in rig.events)
+
+
+def test_a_step_that_misses_does_not_end_the_task(rig):
+    """The first turn aims at a control that is gone; the second finishes the job."""
+    done, steps, _, state = rig.run(
+        'type {Title} "first"\npress {Count up}\ndone "too early"\n',
+        'type {Title} "second"\npress {Count up}\ndone "ok"\n',
+        lose=True,
+    )
+    assert done == ("done", "ok") and state["name"] == "second" and state["count"] == 1, (done, steps)
