@@ -51,6 +51,10 @@ module.exports = async ({ panel, island, overlay, broadcast, app }) => {
   await wait(1000);
   await save(panel, "settings");
   await click("Settings");
+  await click("Start Live");
+  await wait(900);
+  await save(panel, "live");
+  await click("Start Live");
   broadcast(settings({ mode: "guide" }));
   step("you", "how do I make the header row stay while I scroll?");
   broadcast({
@@ -95,7 +99,7 @@ function settings({ consent = false, mode = "drive" } = {}) {
     version: "0.1.0",
     values: {
       provider: "openrouter:qwen/qwen3-vl-30b-a3b-instruct", second_check: true, stt: "auto", language: "", speak: false,
-      hotkey: "Ctrl+Space", mode, clap: 2, dive: true, recordable: false, calm: false,
+      hotkey: "Ctrl+Space", mode, clap: 2, dive: true, recordable: false, calm: false, live: "gemini-live:gemini-4-live",
     },
     extras: [],
     hotkeys: ["Ctrl+Space", "Ctrl+Shift+Space", "F9"],
@@ -106,6 +110,10 @@ function settings({ consent = false, mode = "drive" } = {}) {
     sttUsed: "whisper:small",
     speechReady: false,
     speechMB: 250,
+    live: {
+      models: [{ spec: "gemini-live:gemini-4-live", name: "Gemini 4 Live" }, { spec: "openai-realtime:gpt-realtime-2.1", name: "GPT Realtime 2.1" }],
+      vendor: "gemini", who: "Google", hasKey: false, keySource: "No key yet", agreed: false,
+    },
     consent: consent
       ? [{
           who: "OpenRouter (and the company that runs the model you picked)",

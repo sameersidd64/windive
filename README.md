@@ -32,6 +32,8 @@ Three modes, always one click away:
 - **Do it** uses your mouse and keyboard. It asks first before anything it judges risky, such as sending, deleting or paying.
 - **Show me** answers your question and points at the right button on your screen. You do the clicking.
 
+**Live** (the wave button) is one open conversation with Gemini 4 Live or GPT Realtime: it hears you and sees your screen the whole time, and acts while you are still talking. It needs its own key, from [Google AI Studio](https://aistudio.google.com/apikey) or OpenAI, and hands longer jobs to the model you picked for everything else.
+
 "Scroll down", "new tab" or "open Notepad" run without asking a model.
 
 ## Pick any model
@@ -47,6 +49,8 @@ Only while a request runs, and only to the company behind the model you picked:
 - screenshots of the display you are working on. **The whole display**, so close anything private first
 - your request, and the names of buttons and fields in the app in front
 - your voice while you hold the talk key, unless you download on-device speech in Settings (250 MB, Whisper)
+
+**Live is different:** while it is on, its company gets your microphone and your whole display all the time, also when you are silent. It ends when you press End, press Esc twice, or after five quiet minutes.
 
 WinDive has no server, no account and no tracking. It tells you who receives what before the first request, and asks again if you switch to another company.
 
@@ -84,7 +88,7 @@ cd ui; npm ci; npm run dev
 
 ## Not there yet
 
-Things Skydive or Freefall on the Mac do and WinDive does not: start acting while you are still speaking, work in a background window while you use another one, share a single app instead of the whole display, and an always-on live conversation. Issues and pull requests are welcome.
+Things Skydive or Freefall on the Mac do and WinDive does not: work in a background window while you use another one, and share a single app instead of the whole display. Issues and pull requests are welcome.
 
 ## Credits
 

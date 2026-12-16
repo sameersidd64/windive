@@ -84,7 +84,7 @@ function onEngine(m) {
 function onState(m) {
   state = m.name;
   tray.setImage(icon(state === "idle" ? "tray" : "tray-active"));
-  if (state !== "idle" && !(panel.isVisible() && state === "listening")) showIsland();
+  if (state !== "idle" && !(panel.isVisible() && ["listening", "live"].includes(state))) showIsland();
 }
 
 // --------------------------------------------------------------- windows
@@ -157,6 +157,7 @@ function hidePanel() {
   closing = setTimeout(() => {
     closing = null;
     panel.hide();
+    if (state === "live") showIsland();
   }, 200);
 }
 

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from "react";
 
-export type OrbState = "idle" | "listening" | "hearing" | "working" | "asking";
+export type OrbState = "idle" | "listening" | "hearing" | "working" | "asking" | "live";
 
 /** A smoked glass ball, half full of lit water. The waterline is the state light:
  *  it moves with your voice, rolls while thinking, and lies flat at rest. */
@@ -35,7 +35,7 @@ export const Orb = memo(function Orb({ state, size, level }: { state: OrbState; 
 
     const draw = () => {
       t += 1 / 60;
-      const voice = state === "listening" ? 0.1 + level.current * 0.55 : 0;
+      const voice = state === "listening" || state === "live" ? 0.1 + level.current * 0.55 : 0;
       const busy = (state === "working" || state === "hearing") && !calm;
       const want = busy ? 0.24 : voice;
       const roll = busy ? Math.sin(t * 2.3) * 0.5 : 0;

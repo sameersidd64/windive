@@ -42,6 +42,11 @@ export function Island() {
         stay();
         setOpen(true);
         return setLine(m.detail);
+      case "live":
+        if (m.note) setLine(m.note);
+        return m.on ? stay() : leave(m.note ? 6000 : 1200);
+      case "live_text":
+        return m.text.trim() ? setLine(m.text.trim().slice(-90)) : undefined;
       case "confirm":
         return setAsk(m);
       case "confirm_closed":
@@ -108,14 +113,14 @@ export function Island() {
               >
                 {line}
               </motion.span>
-              {(state === "working" || state === "asking") && (
+              {["working", "asking", "live"].includes(state) && (
                 <button
                   type="button"
                   title="Or press Esc twice"
                   className="chip -mr-3 shrink-0"
                   onClick={() => desktop.send({ op: "stop" })}
                 >
-                  Stop
+                  {state === "live" ? "End" : "Stop"}
                 </button>
               )}
             </div>

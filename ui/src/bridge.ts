@@ -13,6 +13,7 @@ export type Values = {
   dive: boolean;
   recordable: boolean;
   calm: boolean;
+  live: string;
 };
 export type Settings = {
   event: "settings";
@@ -27,6 +28,14 @@ export type Settings = {
   sttUsed: string;
   speechReady: boolean;
   speechMB: number;
+  live: {
+    models: { spec: string; name: string }[];
+    vendor: string;
+    who: string;
+    hasKey: boolean;
+    keySource: string;
+    agreed: boolean;
+  };
   consent: { who: string; gets: string[] }[];
 };
 export type Model = {
@@ -44,11 +53,13 @@ export type Args = Record<string, number | string | boolean | number[][] | undef
 export type Message =
   | Settings
   | { event: "models"; models: Model[]; error: string }
-  | { event: "state"; name: "idle" | "listening" | "hearing" | "working" | "asking"; detail: string }
+  | { event: "state"; name: "idle" | "listening" | "hearing" | "working" | "asking" | "live"; detail: string }
   | { event: "step"; kind: StepKind; text: string }
   | { event: "show"; verb: string; args: Args; size: [number, number] }
   | { event: "confirm"; what: string; why: string }
   | { event: "answer"; text: string }
+  | { event: "live"; on: boolean; note: string }
+  | { event: "live_text"; role: "user" | "agent"; text: string; final: boolean }
   | { event: "finished"; status: string; summary: string }
   | { event: "level"; value: number }
   | { event: "download"; part: number; note: string }

@@ -90,7 +90,20 @@ def rig(tmp_path, monkeypatch):
         asked = [x[1:] for x in events if x[0] == "confirm"]
         return done[0], steps, asked, json.loads(out.read_text(encoding="utf-8"))
 
-    yield type("Rig", (), {"run": staticmethod(run), "hwnd": hwnd, "prompts": prompts, "engine": e, "settings": s})
+    yield type(
+        "Rig",
+        (),
+        {
+            "run": staticmethod(run),
+            "hwnd": hwnd,
+            "prompts": prompts,
+            "engine": e,
+            "settings": s,
+            "events": events,
+            "reply": reply,
+            "state": staticmethod(lambda: json.loads(out.read_text(encoding="utf-8"))),
+        },
+    )
     e.close()
     proc.terminate()
 
@@ -127,3 +140,50 @@ def test_dry_run_touches_nothing(rig):
     rig.settings.mode = "dry-run"
     done, _, _, state = rig.run('type {Title} "no"\npress {Count up}\nclick 640 360\ndone "ok"\n')
     assert state["name"] == "" and state["count"] == 0, done
+
+
+def test_live_hears_acts_and_asks(rig):
+    """The whole Live path with a scripted model: sound in, tools out, our gate between."""
+    import asyncio
+
+    import numpy as np
+
+    from freefall.live.fake import FakeLiveBackend
+    from windive import win
+    from windive.live import Live
+
+    wait_until_idle(win)
+    assert win.activate(rig.hwnd)
+    e = rig.engine
+    model = FakeLiveBackend(
+        script=[
+            [("act", {"lines": ['click @"title field"', 'type "by voice"', 'click @"count up button"']})],
+            [("act", {"lines": ['click @"send message button"']})],
+        ]
+    )
+    live = Live(e, "fake:test", backend=model, microphone=False)
+    asyncio.run_coroutine_threadsafe(e._open_live(live), e.loop).result(30)
+    assert e._live is live
+    t = np.arange(2400) / 24000
+    voice = (np.sin(2 * np.pi * 200 * t) * 9000).astype(np.int16).tobytes()
+
+    def say_something():
+        for pcm in [voice] * 5 + [b"\0" * 4800] * 6:
+            e._call(live.hear, pcm)
+            time.sleep(0.1)
+
+    say_something()
+    end = time.monotonic() + 25
+    while not model.results and time.monotonic() < end:
+        time.sleep(0.1)
+    assert model.results and model.results[0][1]["ok"], model.results
+    assert rig.state()["name"] == "by voice" and rig.state()["count"] == 1, model.results
+    rig.reply["yes"] = False
+    say_something()
+    while len(model.results) < 2 and time.monotonic() < end + 25:
+        time.sleep(0.1)
+    assert "denied" in model.results[1][1]["error"] and rig.state()["sent"] == 0, model.results
+    e.live(False)
+    while e._live is not None or e._live_turning:
+        time.sleep(0.05)
+    assert any(x[0] == "live" and x[1] is False for x in rig.events)

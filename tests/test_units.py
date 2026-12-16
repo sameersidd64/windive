@@ -254,3 +254,41 @@ def test_a_connection_that_never_opened_is_tried_again(monkeypatch):
     with pytest.raises(httpx.ReadError):
         asyncio.run(read(cut))
     assert cut.calls == 1
+
+
+# ------------------------------------------------------------------------- live
+def test_live_is_told_about_this_pc():
+    from freefall.live import LIVE_PROMPT
+    from windive.live import WindowsLive
+
+    told = []
+
+    class Inner:
+        max_fps = 1.0
+
+        async def connect(self, system, tools):
+            told.append(system)
+
+    asyncio.run(WindowsLive(Inner(), True, False).connect(LIVE_PROMPT, []))
+    assert told[0].startswith("You are WinDive") and 'open "Name"' in told[0] and "Preview mode" in told[0]
+
+
+def test_live_needs_its_own_consent_and_key(monkeypatch):
+    started = []
+    s = server.Server.__new__(server.Server)
+    s.settings = settings.Settings(consent=["openrouter"])
+    s.engine = type("E", (), {"live": lambda self, on: started.append(on)})()
+    s.send_settings = lambda: None
+    s.handle({"op": "live", "on": True})
+    s.handle({"op": "agree_live"})
+    assert s.settings.consent == ["live:gemini", "openrouter"]
+    s.handle({"op": "live", "on": True})
+    assert started == []  # agreed, but there is no key
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    s.handle({"op": "live", "on": True})
+    assert started == [True]
+
+
+def test_every_live_model_has_a_company():
+    for spec in settings.LIVE_MODELS:
+        assert settings.Settings(live=spec).live_vendor in settings.COMPANIES

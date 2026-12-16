@@ -25,6 +25,11 @@ COMPANIES = {
     "openai-compatible": "the OpenAI-compatible server you set up",
 }
 LOCAL_SPEECH = "whisper:small"
+LIVE_MODELS = {
+    "gemini-live:gemini-4-live": "Gemini 4 Live",
+    "openai-realtime:gpt-realtime-2.1": "GPT Realtime 2.1",
+    "openai-realtime:gpt-realtime-2.1-mini": "GPT Realtime 2.1 mini",
+}
 if addon.extra:
     COMPANIES[addon.extra.VENDOR] = addon.extra.COMPANY
 HOTKEYS = ["Ctrl+Space", "Ctrl+Shift+Space", "Alt+Shift+Space", "Ctrl+Alt+D", "F9"]
@@ -43,6 +48,7 @@ class Settings:
     dive: bool = True  # the wake animation
     recordable: bool = False  # let screen recorders see WinDive
     calm: bool = False  # solid panels instead of live glass
+    live: str = "gemini-live:gemini-4-live"  # the always-listening mode's model
     consent: list[str] = field(default_factory=list)  # companies the user agreed to send to
 
     @classmethod
@@ -64,6 +70,8 @@ class Settings:
                 setattr(self, k, v)
         if self.hotkey not in HOTKEYS:
             self.hotkey = HOTKEYS[0]
+        if self.live not in LIVE_MODELS:
+            self.live = next(iter(LIVE_MODELS))
         self.clap = max(0, min(2, self.clap))
         self.save()
 
@@ -118,6 +126,14 @@ class Settings:
         if cfg.stt != "auto" and heard in COMPANIES:
             out.setdefault(heard, []).append("your voice while you hold the talk key")
         return out
+
+    @property
+    def live_vendor(self) -> str:
+        return {"gemini-live": "gemini", "openai-realtime": "openai"}[split_spec(self.live)[0]]
+
+    @property
+    def live_agreed(self) -> bool:
+        return f"live:{self.live_vendor}" in self.consent
 
     def needs_consent(self) -> list[str]:
         return [v for v in self.receivers() if v not in self.consent]

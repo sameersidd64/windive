@@ -15,7 +15,7 @@ from freefall.config import split_spec
 from . import __version__, addon, catalog, win
 from .engine import Engine
 from .hotkey import Hotkey
-from .settings import COMPANIES, HOTKEYS, LOCAL_SPEECH, LOCAL_VENDORS, Settings, key_source, save_key
+from .settings import COMPANIES, HOTKEYS, LIVE_MODELS, LOCAL_SPEECH, LOCAL_VENDORS, Settings, key_source, save_key
 from .voice import ClapListener
 
 
@@ -60,6 +60,8 @@ class Server:
                 "step": ("kind", "text"),
                 "confirm": ("what", "why"),
                 "confirm_closed": (),
+                "live": ("on", "note"),
+                "live_text": ("role", "text", "final"),
                 "answer": ("text",),
                 "finished": ("status", "summary"),
             }[event]
@@ -78,7 +80,7 @@ class Server:
                 k: getattr(s, k)
                 for k in (
                     "provider", "second_check", "stt", "language", "speak", "hotkey", "mode", "clap", "dive",
-                    "recordable", "calm",
+                    "recordable", "calm", "live",
                 )
             },  # fmt: skip
             hotkeys=HOTKEYS,
@@ -90,6 +92,14 @@ class Server:
             sttUsed=cfg.stt,
             speechReady=bool(addon.speech_spec()) or local_speech.installed(LOCAL_SPEECH),
             speechMB=sum(f[1] for f in speech.files.values()) // 1_000_000,
+            live={
+                "models": [{"spec": k, "name": v} for k, v in LIVE_MODELS.items()],
+                "vendor": s.live_vendor,
+                "who": COMPANIES[s.live_vendor],
+                "hasKey": bool(cfg.api_key(s.live_vendor)),
+                "keySource": key_source(s.live_vendor),
+                "agreed": s.live_agreed,
+            },
             consent=[
                 {"who": COMPANIES.get(v, v), "gets": gets}
                 for v, gets in s.receivers(cfg).items()
@@ -172,8 +182,17 @@ class Server:
             s.consent = sorted({*s.consent, *s.receivers()})
             s.save()
             self.send_settings()
+        elif op == "live":
+            on = m.get("on") is True
+            if not on or (s.live_agreed and s.config().api_key(s.live_vendor)):
+                e.live(on)
+        elif op == "agree_live":
+            s.consent = sorted({*s.consent, f"live:{s.live_vendor}"})
+            s.save()
+            self.send_settings()
         elif op == "key":
-            save_key(split_spec(s.provider)[0], str(m.get("key", "")).strip())
+            vendor = s.live_vendor if m.get("live") is True else split_spec(s.provider)[0]
+            save_key(vendor, str(m.get("key", "")).strip())
             self.send_settings()
         elif op == "models":
             threading.Thread(target=self.models, args=(m.get("refresh") is True,), daemon=True).start()

@@ -41,6 +41,7 @@ from freefall.tasks import TaskStore
 from . import addon, win
 from .actions import PacedBackend, WinExecutor
 from .apps import Apps
+from .live import Live
 from .settings import COMPANIES, Settings
 from .uia import Automation
 from .voice import RATE, Recorder, Speaker, speech_to_text, voice_stays_here
@@ -160,12 +161,15 @@ class Feed:
                 except Exception as exc:
                     self.error = f"{type(exc).__name__}: {exc}"
                     continue
-                self.reading = r
-                self._tables.append(r)
-                self.store.hwnd = hwnd
-                self.store.put(table)
+                self.keep(r, table)
         finally:
             self._busy = False
+
+    def keep(self, reading, table=None) -> None:
+        self.reading = reading
+        self._tables.append(reading)
+        self.store.hwnd = reading.hwnd
+        self.store.put(table or parse_table(reading.data))
 
     def lookup(self, table: str | None, n: int):
         for r in self._tables:
@@ -225,7 +229,8 @@ class Takeover:
 class Engine:
     """Reports through `emit(event, *values)`, from any thread:
 
-    state(name, detail)     idle | listening | hearing | working | asking
+    state(name, detail)     idle | listening | hearing | working | asking | live
+    live_text(role, text, final), live(on, note)
     step(kind, text)        cmd | say | note | error | you
     show(item)              a companion move or a drawing
     confirm(what, why), confirm_closed()
@@ -248,6 +253,8 @@ class Engine:
         self._history_t = 0.0
         self._last_scroll = None
         self._recording = False
+        self._live: Live | None = None
+        self._live_turning = False  # opening or closing
         self._mic = threading.Lock()
         self.trace: Callable[[str], None] | None = None  # tests: every progress line
         self.script: list[str] | None = None  # tests: planner replies instead of a model
@@ -295,8 +302,9 @@ class Engine:
 
         async def end() -> None:
             self._watch.cancel()
-            if self._task:
-                await asyncio.wait([self._task], timeout=3)
+            for task in (self._task, getattr(self, "_ending", None)):
+                if task:
+                    await asyncio.wait([task], timeout=3)
             await aclose_all()
             if addon.extra:
                 addon.extra.close()
@@ -307,6 +315,8 @@ class Engine:
 
     # --------------------------------------------------------------------- talking
     def mic_open(self) -> None:
+        if self._live is not None:
+            return  # it hears you already
         self.remember_target()
         self.speaker.stop()
         with self._mic:
@@ -410,6 +420,9 @@ class Engine:
         if not text:
             return
         self.emit("step", "you", text)
+        if self._live is not None and not is_stop(text):
+            self._say_live = self.loop.create_task(self._live.live.backend.send_text(text))
+            return
         if is_stop(text):
             self._stop("you said stop")
             if not self.busy:
@@ -430,6 +443,8 @@ class Engine:
         if self._kill is not None:
             self._kill.trigger(reason)
         self._reply(False)
+        if self._live is not None:
+            self._end_live(reason)
         if self.busy:
             # The kill switch stops input at once; a model call still waiting
             # for its first word is cancelled shortly after.
@@ -459,7 +474,90 @@ class Engine:
                 self._takeover.quiet_until = time.monotonic() + 0.4
                 self._takeover.asking = False
             self.emit("confirm_closed")
-            self.emit("state", "working", "Working")
+            self.emit("state", "live" if self._live else "working", "Working")
+
+    # ------------------------------------------------------------------------ live
+    def live(self, on: bool) -> None:
+        self._call(self._toggle_live, on)
+
+    def _toggle_live(self, on: bool) -> None:
+        if not on:
+            if self._live is not None:
+                self._stop("Live ended")
+        elif self._live is None and not self._live_turning:
+            self._live_turning = True
+            if self.busy:
+                self._stop("Live starts")
+            self._opening = self.loop.create_task(self._open_live())
+
+    async def _open_live(self, live: Live | None = None) -> None:
+        self.emit("state", "hearing", "Connecting")
+        live = live or Live(self, self.settings.live)
+        try:
+            async with asyncio.timeout(30):
+                await live.open()
+        except Exception as exc:
+            why = "it took too long to connect" if isinstance(exc, TimeoutError) else redact(str(exc) or type(exc).__name__)
+            await live.close()
+            self._live_turning = False
+            self.emit("state", "idle", "")
+            self.emit("live", False, f"Live did not start: {why}"[:300])
+            return
+        self._live, self._takeover = live, live.takeover
+        self._live_turning = False
+        self.emit("live", True, "")
+        self.emit("state", "live", "Live. Just talk")
+
+    def _end_live(self, reason: str) -> None:
+        live, self._live = self._live, None
+        self._live_turning = True
+        self._takeover = None
+
+        async def end() -> None:
+            try:
+                await live.close()
+            finally:
+                self._live_turning = False
+                self.emit("state", "idle", "")
+                why = f"{live.error}. " if live.error else "" if reason in ("Live ended", "stopped by you") else f"{reason[:1].upper()}{reason[1:]}. "
+                self.emit("live", False, why + live.summary())
+
+        self._ending = self.loop.create_task(end())
+
+    async def delegated(self, text: str) -> tuple[str, str]:
+        """A long job Live hands to the planner."""
+        self.emit("step", "note", f"Working on: {text}")
+        try:
+            return await self._plan_and_act(text)
+        finally:
+            self._kill = None
+            self._takeover = self._live.takeover if self._live else None
+            if self._live:
+                self.emit("state", "live", "Listening")
+
+    def display_of(self, target: int):
+        displays = list_displays()
+        display = next((d for d in displays if d.is_main), displays[0])
+        if target:
+            x0, y0, x1, y1 = win.window_rect(target)
+            display = display_at((x0 + x1) / 2, (y0 + y1) / 2, displays) or display
+        return display
+
+    def new_feed(self, target: int) -> Feed:
+        return Feed(self.uia, target)
+
+    def new_gate(self, decider, cfg, live: bool) -> SafetyGate:
+        return SafetyGate(
+            decider,
+            threshold=cfg.risk_threshold,
+            timeout_s=cfg.risk_timeout_s,
+            mode=cfg.risk_check,
+            confirm=self._ask,
+            live=live,
+            confirmations=True,
+            fast_path=cfg.risk_fast_path,
+            platform="windows",
+        )
 
     async def _run(self, text: str) -> None:
         status, summary = "error", ""
@@ -497,16 +595,12 @@ class Engine:
         live = s.mode == "drive" and (self.script is not None or not scripted)
         target = await asyncio.to_thread(self._front_target)
         app = win.app_name(target) if target and not win.is_own(target) else None
-        displays = list_displays()
-        display = next((d for d in displays if d.is_main), displays[0])
-        if target:
-            x0, y0, x1, y1 = win.window_rect(target)
-            display = display_at((x0 + x1) / 2, (y0 + y1) / 2, displays) or display
+        display = self.display_of(target)
 
         clock, kill = SessionClock(), KillSwitch()
         self._kill = kill
         ring = FrameRing(cfg.ring_size)
-        feed = Feed(self.uia, target)
+        feed = self.new_feed(target)
         loop = self.loop
         executor: WinExecutor | None = None
 
@@ -548,17 +642,7 @@ class Engine:
             executor = WinExecutor(
                 backend, clock, kill, live, feed=feed, automation=self.uia, apps=self.apps, show=self._show
             )
-            gate = SafetyGate(
-                decider,
-                threshold=cfg.risk_threshold,
-                timeout_s=cfg.risk_timeout_s,
-                mode=cfg.risk_check,
-                confirm=self._ask,
-                live=live,
-                confirmations=True,
-                fast_path=cfg.risk_fast_path,
-                platform="windows",
-            )
+            gate = self.new_gate(decider, cfg, live)
             brain = WinBrain(
                 provider=provider,
                 decider=decider,

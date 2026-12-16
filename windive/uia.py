@@ -233,7 +233,11 @@ class Automation:
         """Press or focus an element. "ok", "click" (press it with the mouse
         instead), "focus_failed", "secure" or "stale_target"."""
         self._client()
-        if not self._same(seen):
+        for wait in (0.15, 0.35, 0):  # a busy app answers late: ask again before giving up
+            if self._same(seen):
+                break
+            time.sleep(wait)
+        else:
             return "stale_target"
         if seen.secure and kind != "el_press":
             return "secure"

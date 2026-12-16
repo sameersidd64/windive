@@ -1,7 +1,8 @@
-import { ArrowUp, CaretDown, Microphone, SlidersHorizontal, Stop, X } from "@phosphor-icons/react";
+import { ArrowUp, CaretDown, Microphone, WaveSine, SlidersHorizontal, Stop, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { desktop, type Message, type Mode, type Model, type Settings, save, type StepKind, useMessages } from "./bridge";
+import { LiveSheet } from "./LiveSheet";
 import { Markdown } from "./Markdown";
 import { Models } from "./Models";
 import { Orb, type OrbState } from "./Orb";
@@ -16,7 +17,7 @@ const MODES: [Mode, string, string][] = [
 const SPRING = { type: "spring", stiffness: 420, damping: 34, mass: 0.9 } as const;
 const ROUND = "press grid h-10 w-10 shrink-0 place-items-center rounded-full";
 type Entry = { id: number; kind: StepKind | "answer"; text: string };
-type Sheet = "log" | "models" | "settings" | null;
+type Sheet = "log" | "models" | "settings" | "live" | null;
 
 export function Panel() {
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -25,6 +26,7 @@ export function Panel() {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [log, setLog] = useState<Entry[]>([]);
   const [state, setState] = useState<OrbState>("idle");
+  const [live, setLive] = useState(false);
   const [lost, setLost] = useState("");
   const [download, setDownload] = useState<{ part: number; note: string } | null>(null);
   const [text, setText] = useState("");
@@ -59,6 +61,14 @@ export function Panel() {
         return add("answer", m.text);
       case "finished":
         return add(["error", "unverified"].includes(m.status) ? "error" : "say", m.summary || m.status);
+      case "live":
+        if (m.note) {
+          setSheet("log");
+          add("note", m.note);
+        }
+        return setLive(m.on);
+      case "live_text":
+        return m.final && m.text.trim() ? add(m.role === "user" ? "you" : "say", m.text) : undefined;
       case "download":
         return setDownload({ part: m.part, note: m.note === "ready" ? "" : m.note });
       case "engine_lost":
@@ -73,12 +83,19 @@ export function Panel() {
   const modelName = models.list?.find((x) => `openrouter:${x.id}` === provider)?.name ?? settings?.extras.find((x) => x.spec === provider)?.name ?? provider.split(/[:/]/).pop();
   const rest: Sheet = log.length ? "log" : null;
   const flip = (s: Sheet) => setSheet((now) => (now === s ? rest : s));
-  const shown = lost ? "lost" : asks && sheet !== "models" && sheet !== "settings" ? "consent" : sheet;
+  const shown = lost ? "lost" : asks && sheet !== "models" && sheet !== "settings" && sheet !== "live" ? "consent" : sheet;
 
   const go = () => {
     if (!text.trim() || asks) return;
     desktop.send({ op: "submit", text });
     setText("");
+  };
+  const goLive = () => {
+    if (live) return desktop.send({ op: "live", on: false });
+    if (!settings?.live.hasKey || !settings.live.agreed) return flip("live");
+    setSheet(rest);
+    desktop.send({ op: "live", on: true });
+    desktop.window("hide");
   };
   const talk = (down: boolean) => desktop.send({ op: "mic", down });
 
@@ -95,7 +112,7 @@ export function Panel() {
             transition={SPRING}
             onKeyDown={(e) => {
               if (e.key !== "Escape") return;
-              if (sheet === "models" || sheet === "settings") setSheet(rest);
+              if (sheet === "models" || sheet === "settings" || sheet === "live") setSheet(rest);
               else desktop.window("hide");
             }}
           >
@@ -125,6 +142,7 @@ export function Panel() {
                       <Models models={models.list} error={models.error} current={provider} extras={settings?.extras ?? []} onDone={() => setSheet(rest)} />
                     )}
                     {shown === "settings" && settings && <Preferences s={settings} download={download} />}
+                    {shown === "live" && settings && <LiveSheet s={settings} onStart={goLive} />}
                     {shown === "log" && <Log log={log} />}
                   </motion.section>
                 )}
@@ -137,12 +155,24 @@ export function Panel() {
                     ref={input}
                     aria-label="What should I do?"
                     className="h-11 min-w-0 flex-1 bg-transparent text-[17px] placeholder:text-(--soft) disabled:opacity-60"
-                    placeholder={asks ? "Read the note above to start" : busy ? "Working. Type to change course" : "What should I do?"}
+                    placeholder={asks ? "Read the note above to start" : live ? "Live. Just talk, or type" : busy ? "Working. Type to change course" : "What should I do?"}
                     value={text}
                     disabled={!!asks}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && go()}
                   />
+                  {!text && !busy && (
+                    <button
+                      type="button"
+                      aria-label={live ? "End Live" : "Start Live"}
+                      aria-pressed={live}
+                      title={live ? "End Live" : "Live: an open conversation"}
+                      className={`${ROUND} ${live ? "bg-sea text-ink" : "bg-(--fill) hover:bg-(--fill-strong)"}`}
+                      onClick={goLive}
+                    >
+                      <WaveSine size={20} />
+                    </button>
+                  )}
                   {text ? (
                     <button type="button" aria-label="Go" className={`${ROUND} bg-silver text-ink`} onClick={go}>
                       <ArrowUp size={18} weight="bold" />
@@ -161,7 +191,7 @@ export function Panel() {
                       type="button"
                       aria-label="Hold to talk"
                       title="Hold to talk"
-                      disabled={!!asks}
+                      disabled={!!asks || live}
                       className={`${ROUND} disabled:opacity-50 ${state === "listening" ? "bg-sea text-ink" : "bg-(--fill) hover:bg-(--fill-strong)"}`}
                       onPointerDown={(e) => {
                         e.currentTarget.setPointerCapture(e.pointerId);
