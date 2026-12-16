@@ -1,0 +1,172 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme {
+  --font-sans: "Geist Variable", "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", "Cascadia Mono", monospace;
+  --color-silver: #e9edee; /* the one action */
+  --color-ink: #12171a;
+  --color-sea: #86e0d3; /* sea glass: the orb, what is switched on, and the pointer's ring */
+}
+
+:root {
+  --ink: 244 248 248;
+  --warn: #f3cb85;
+  --soft: rgb(var(--ink) / 0.74);
+  /* Fills on the glass, never more glass on the glass. */
+  --fill: rgb(var(--ink) / 0.09);
+  --fill-strong: rgb(var(--ink) / 0.18);
+  --rule: rgb(var(--ink) / 0.13);
+  color: rgb(var(--ink));
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background: transparent;
+  }
+  body {
+    font: 400 14px/1.5 var(--font-sans);
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--ink) / 0.85);
+    outline-offset: 2px;
+  }
+  input:focus-visible {
+    outline: none;
+  }
+  ::selection {
+    background: var(--color-sea);
+    color: var(--color-ink);
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgb(var(--ink) / 0.22);
+    border: 3px solid transparent;
+    border-radius: 9px;
+    background-clip: padding-box;
+  }
+}
+
+@layer components {
+  .press {
+    transition:
+      background-color 0.16s,
+      opacity 0.16s,
+      transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .press:active {
+    transform: scale(0.96);
+  }
+  .chip,
+  .primary,
+  .plain {
+    border-radius: 999px;
+    transition:
+      background-color 0.16s,
+      transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .chip:active,
+  .primary:active,
+  .plain:active {
+    transform: scale(0.96);
+  }
+  .chip {
+    @apply flex h-8 items-center gap-1.5 px-3 text-[13px];
+    color: var(--soft);
+  }
+  .chip:hover {
+    background: var(--fill);
+    color: rgb(var(--ink));
+  }
+  .chip[data-on="true"] {
+    background: var(--fill-strong);
+    color: rgb(var(--ink));
+  }
+  .primary {
+    @apply bg-silver px-4 py-2 text-[14px] font-medium text-ink;
+  }
+  .primary:hover {
+    background: white;
+  }
+  .plain {
+    @apply px-4 py-2 text-[14px];
+    background: var(--fill);
+  }
+  .plain:hover {
+    background: var(--fill-strong);
+  }
+  .field {
+    @apply h-9 w-full rounded-xl px-3 text-[14px];
+    background: var(--fill);
+    border: 1px solid transparent;
+  }
+  .field:focus {
+    border-color: rgb(var(--ink) / 0.5);
+    outline: none;
+  }
+  .field::placeholder {
+    color: var(--soft);
+  }
+  select.field option {
+    background: #1a1f22;
+    color: white;
+  }
+}
+
+[cmdk-item] {
+  @apply flex h-10 items-center gap-3 rounded-xl px-3;
+}
+[cmdk-item][data-selected="true"] {
+  background: var(--fill-strong);
+}
+[cmdk-group-heading] {
+  @apply px-3 pt-3 pb-1 text-[12px];
+  color: var(--soft);
+}
+[cmdk-empty] {
+  @apply px-3 py-8 text-center;
+  color: var(--soft);
+}
+
+.prose > * + * {
+  margin-top: 0.5rem;
+}
+.prose ol {
+  list-style: decimal;
+  padding-left: 1.3rem;
+}
+.prose ul {
+  list-style: disc;
+  padding-left: 1.2rem;
+}
+.prose h3 {
+  font-weight: 600;
+}
+.prose code {
+  @apply rounded px-1 font-mono text-[12.5px];
+  background: var(--fill);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}

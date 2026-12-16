@@ -1,0 +1,78 @@
+{
+  "name": "windive",
+  "productName": "WinDive",
+  "version": "0.1.0",
+  "description": "Talk to your Windows PC. It clicks, types and points for you.",
+  "license": "MIT",
+  "author": "WinDive contributors",
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "electron .",
+    "dev": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cmdk": "^1.1.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  },
+  "homepage": "https://github.com/sameersidd64/windive",
+  "build": {
+    "appId": "WinDive.App",
+    "productName": "WinDive",
+    "copyright": "MIT License",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "directories": {
+      "output": "../build/app",
+      "buildResources": "assets"
+    },
+    "files": [
+      "electron/**",
+      "dist/**",
+      "assets/**",
+      "!**/node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/engine/windive-engine",
+        "to": "engine"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "../vendor/freefall/LICENSE",
+        "to": "FREEFALL-LICENSE.txt"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "WinDive-Setup-${version}.${ext}",
+      "shortcutName": "WinDive"
+    }
+  }
+}
