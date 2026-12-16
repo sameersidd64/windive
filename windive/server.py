@@ -12,7 +12,7 @@ import time
 from freefall.audio import local_speech
 from freefall.config import split_spec
 
-from . import __version__, addon, catalog, win
+from . import __version__, addon, catalog, chatgpt, win
 from .engine import Engine
 from .hotkey import Hotkey
 from .settings import COMPANIES, HOTKEYS, LIVE_MODELS, LOCAL_SPEECH, LOCAL_VENDORS, Settings, key_source, save_key
@@ -24,6 +24,7 @@ class Server:
         self.out, self.lock = out, threading.Lock()
         self.settings = Settings.load()
         self.level_at = 0.0
+        self.chatgpt: list[dict] = []
         self.engine = Engine(self.settings, self.emit)
         self.key: Hotkey | None = None
         self.claps: ClapListener | None = None
@@ -71,7 +72,7 @@ class Server:
         s = self.settings
         cfg = s.config()
         vendor = split_spec(s.provider)[0]
-        free = vendor in LOCAL_VENDORS or addon.is_extra(s.provider)
+        free = vendor in LOCAL_VENDORS or addon.is_plan(s.provider)
         speech = local_speech.MODELS[LOCAL_SPEECH]
         self.send(
             "settings",
@@ -84,7 +85,7 @@ class Server:
                 )
             },  # fmt: skip
             hotkeys=HOTKEYS,
-            extras=addon.choices(),
+            extras=addon.choices(self.chatgpt),
             vendor=vendor,
             needsKey=not free,
             hasKey=free or bool(cfg.api_key(vendor)),
@@ -195,9 +196,15 @@ class Server:
             save_key(vendor, str(m.get("key", "")).strip())
             self.send_settings()
         elif op == "models":
+            if not self.chatgpt and chatgpt.installed():
+                e.chatgpt_models(self.have_chatgpt)
             threading.Thread(target=self.models, args=(m.get("refresh") is True,), daemon=True).start()
         elif op == "speech":
             e.install_speech(LOCAL_SPEECH)
+
+    def have_chatgpt(self, models: list[dict]) -> None:
+        self.chatgpt = models
+        self.send_settings()
 
     def models(self, refresh: bool) -> None:
         try:

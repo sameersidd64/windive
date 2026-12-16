@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -292,3 +293,34 @@ def test_live_needs_its_own_consent_and_key(monkeypatch):
 def test_every_live_model_has_a_company():
     for spec in settings.LIVE_MODELS:
         assert settings.Settings(live=spec).live_vendor in settings.COMPANIES
+
+
+# ---------------------------------------------------------------------- ChatGPT
+def test_only_a_codex_signed_by_openai_runs(tmp_path, monkeypatch):
+    import sys
+
+    from windive import chatgpt
+
+    fake = tmp_path / "codex.exe"
+    fake.write_bytes(b"MZ not really a program")
+    assert chatgpt.signed_by_openai(fake) is False  # no signature
+    assert chatgpt.signed_by_openai(Path(sys.base_prefix) / "python.exe") is False  # someone else's
+    monkeypatch.setattr(chatgpt, "candidates", lambda: [fake])
+    monkeypatch.setattr(chatgpt, "_argv", None)
+    assert chatgpt.find() is None
+    with pytest.raises(Exception, match="not signed by OpenAI"):
+        chatgpt.create("", tmp_path)._launch()
+
+
+def test_codex_gets_no_keys(monkeypatch):
+    from windive import chatgpt
+
+    monkeypatch.setenv("OPENAI_API_KEY", "secret")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+    assert "secret" not in chatgpt.child_env().values()
+
+
+def test_a_chatgpt_plan_needs_no_key_but_its_own_consent():
+    s = settings.Settings(provider="chatgpt:default", consent=["openrouter"])
+    assert settings.key_source("chatgpt") == "No key needed"
+    assert "chatgpt" in s.needs_consent()

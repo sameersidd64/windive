@@ -102,7 +102,7 @@ export function Models({
           </p>
         )}
         {models && <Command.Empty>No match. Type vendor:model to use one that is not listed.</Command.Empty>}
-        {filter === "all" && extras.length > 0 && <Command.Group heading="On this PC">{extras.map(other)}</Command.Group>}
+        {filter === "all" && extras.length > 0 && <Command.Group heading="No API key needed">{extras.map(other)}</Command.Group>}
         {picks.length > 0 && <Command.Group heading="Good first choices. Price per million tokens, in / out">{picks.map(row)}</Command.Group>}
         {rest.length > 0 && <Command.Group heading="Everything else on OpenRouter">{rest.map(row)}</Command.Group>}
         {filter === "all" && (

@@ -123,7 +123,7 @@ class Elements(ElementStore):
 
     async def wait_for(self, seq, width, height, timeout=1.0):
         # An app builds its accessibility tree when first asked: give it longer.
-        return await super().wait_for(seq, width, height, timeout if self.latest else 3.0)
+        return await super().wait_for(seq, width, height, timeout if self.latest else 6.0)
 
 
 class Feed:
@@ -306,8 +306,7 @@ class Engine:
                 if task:
                     await asyncio.wait([task], timeout=3)
             await aclose_all()
-            if addon.extra:
-                addon.extra.close()
+            await addon.close()
             self.loop.stop()
 
         self._call(lambda: setattr(self, "_end", self.loop.create_task(end())))
@@ -332,13 +331,15 @@ class Engine:
     async def _warm_connection(self) -> None:
         """Open the connection while the user is still talking. Carries no key and no content."""
         cfg = self.settings.config()
-        if addon.is_extra(cfg.provider):
-            await addon.extra.warm(split_spec(cfg.provider)[1])
+        try:
+            await addon.warm(cfg.provider, cfg)
+        except Exception:
+            pass  # the request itself reports what is wrong
         if cfg.stt == addon.speech_spec() and cfg.stt:
             await asyncio.to_thread(addon.extra.Whisper.load)
         for spec in {cfg.provider, cfg.stt}:
             vendor = split_spec(spec)[0]
-            if vendor in COMPANIES and not addon.is_extra(spec):
+            if vendor in COMPANIES and not addon.is_plan(spec):
                 try:
                     base = cfg.base_url(vendor)
                     await client(base).head(base, timeout=8)
@@ -359,6 +360,17 @@ class Engine:
 
     def warm(self) -> None:
         self._call(lambda: setattr(self, "_warming", self.loop.create_task(self._warm_connection())))
+
+    def chatgpt_models(self, done: Callable[[list[dict]], None]) -> None:
+        """Ask Codex which models this ChatGPT plan has."""
+
+        async def ask() -> None:
+            try:
+                done(await addon.provider("chatgpt:", self.settings.config()).models())
+            except Exception as exc:
+                self.emit("step", "note", f"ChatGPT: {redact(str(exc))[:200]}")
+
+        self._call(lambda: setattr(self, "_listing", self.loop.create_task(ask())))
 
     def mic_live(self) -> None:
         if self._recording:

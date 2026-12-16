@@ -9,7 +9,7 @@ from pathlib import Path
 
 from freefall.config import DEFAULT_KEY_ENVS, Config, split_spec
 
-from . import addon
+from . import addon, chatgpt
 
 HOME = Path(os.environ.get("WINDIVE_HOME") or Path.home() / ".windive")
 OPENROUTER_DEFAULT = "openrouter:google/gemini-3.1-flash-lite"
@@ -30,6 +30,7 @@ LIVE_MODELS = {
     "openai-realtime:gpt-realtime-2.1": "GPT Realtime 2.1",
     "openai-realtime:gpt-realtime-2.1-mini": "GPT Realtime 2.1 mini",
 }
+COMPANIES[chatgpt.VENDOR] = "OpenAI, through your ChatGPT sign-in in Codex"
 if addon.extra:
     COMPANIES[addon.extra.VENDOR] = addon.extra.COMPANY
 HOTKEYS = ["Ctrl+Space", "Ctrl+Shift+Space", "Alt+Shift+Space", "Ctrl+Alt+D", "F9"]
@@ -191,7 +192,7 @@ def save_key(vendor: str, key: str) -> None:
 
 def key_source(vendor: str) -> str:
     """Where this vendor's key comes from, in words. Never the key itself."""
-    if vendor in LOCAL_VENDORS or addon.is_extra(vendor + ":"):
+    if vendor in LOCAL_VENDORS or addon.is_plan(vendor + ":"):
         return "No key needed"
     if saved_key(vendor):
         return "Saved in Windows Credential Manager"

@@ -15,7 +15,9 @@ It is not the only one: [Opensky](https://github.com/saadkamal/opensky) also run
 2. The installer is not code-signed yet, so Windows SmartScreen warns you. Compare the file with `SHA256SUMS` on the release page, then choose **More info > Run anyway**.
 3. WinDive surfaces at the bottom of your screen. Read what leaves your PC, then agree or pick another model.
 
-You need one key: [OpenRouter](https://openrouter.ai/keys) gives you every model in the list. Paste it in Settings; it is kept in Windows Credential Manager. No key at all? Run a model on your own PC with [Ollama](https://ollama.com), or pick **Demo**.
+**Have a ChatGPT plan?** Install [Codex](https://developers.openai.com/codex), run `codex login` once, and pick ChatGPT in WinDive's model list. No API key; it counts toward your plan's Codex limits. WinDive runs your own Codex with its shell, browser and plugins switched off, and never reads your sign-in.
+
+Otherwise you need one key: [OpenRouter](https://openrouter.ai/keys) gives you every model in the list. Paste it in Settings; it is kept in Windows Credential Manager. No key at all? Run a model on your own PC with [Ollama](https://ollama.com), or pick **Demo**.
 
 ## Use it
 
@@ -38,7 +40,7 @@ Three modes, always one click away:
 
 ## Pick any model
 
-The model button lists every model on OpenRouter that can see a screen, with its price. Filter to **Open weights** (Qwen3 VL and others) or **Free**. Also built in: OpenAI, Anthropic and Google with your own key, and Ollama, LM Studio or any OpenAI-compatible server. Type `vendor:model` for one that is not listed.
+The model button lists every model on OpenRouter that can see a screen, with its price. Filter to **Open weights** (Qwen3 VL and others) or **Free**. Also built in: your ChatGPT plan through Codex, OpenAI, Anthropic and Google with your own key, and Ollama, LM Studio or any OpenAI-compatible server. Type `vendor:model` for one that is not listed.
 
 Small and free models make more mistakes. Try a new one in **Preview** first.
 
