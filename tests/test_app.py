@@ -21,7 +21,7 @@ import pytest
 from test_desktop import wait_until_idle
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "build" / "app" / "win-unpacked" / "WinDive.exe"
+APP = Path(os.environ.get("WINDIVE_APP") or ROOT / "build" / "app" / "win-unpacked" / "WinDive.exe")
 pytestmark = pytest.mark.skipif(
     os.environ.get("WINDIVE_DESKTOP_TEST") != "1" or not APP.exists(), reason="drives the real desktop"
 )

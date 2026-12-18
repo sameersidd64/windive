@@ -38,6 +38,8 @@ Three modes, always one click away:
 
 "Scroll down", "new tab" or "open Notepad" run without asking a model.
 
+Say **"remember…"** or **"always…"** ("always open links in Chrome") and it keeps that for every request; edit the list in Settings, or say "forget that". Something you add while it works, such as "use my work address", joins the request instead of replacing it.
+
 ## Pick any model
 
 The model button lists every model on OpenRouter that can see a screen, with its price. Filter to **Open weights** (Qwen3 VL and others) or **Free**. Also built in: your ChatGPT plan through Codex, OpenAI, Anthropic and Google with your own key, and Ollama, LM Studio or any OpenAI-compatible server. Type `vendor:model` for one that is not listed.
@@ -49,7 +51,7 @@ Small and free models make more mistakes. Try a new one in **Preview** first.
 Only while a request runs, and only to the company behind the model you picked:
 
 - screenshots of the display you are working on. **The whole display**, so close anything private first
-- your request, and the names of buttons and fields in the app in front
+- your request, what you asked it to remember, and the names of buttons and fields in the app in front
 - your voice while you hold the talk key, unless you download on-device speech in Settings (250 MB, Whisper)
 
 **Live is different:** while it is on, its company gets your microphone and your whole display all the time, also when you are silent. It ends when you press End, press Esc twice, or after five quiet minutes.
